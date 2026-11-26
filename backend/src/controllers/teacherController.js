@@ -1,5 +1,17 @@
 const mongoose = require('mongoose');
-const XLSX = require('xlsx');
+const {
+  Document,
+  Packer,
+  Paragraph,
+  Table,
+  TableRow,
+  TableCell,
+  TextRun,
+  WidthType,
+  AlignmentType,
+  BorderStyle,
+  ShadingType
+} = require('docx');
 const Teacher = require('../models/Teacher');
 const Student = require('../models/Student');
 const Session = require('../models/Session');
@@ -111,7 +123,7 @@ exports.startSession = async (req, res) => {
       });
     }
 
-    const validRadius = radius !== undefined ? Math.max(0, parseInt(radius, 10)) : 200;
+    const validRadius = radius !== undefined ? Math.max(0, parseInt(radius, 10)) : 30;
 
     const numLat = parseFloat(lat) || 0;
     const numLng = parseFloat(lng) || 0;
@@ -505,11 +517,138 @@ exports.getReport = async (req, res) => {
 };
 
 /**
- * Download attendance report as an Excel (.xlsx) file
+ * Build a styled Word (.docx) table cell
+ */
+const buildTableCell = (text, { isHeader = false, align = AlignmentType.LEFT } = {}) =>
+  new TableCell({
+    shading: isHeader
+      ? { type: ShadingType.CLEAR, color: 'auto', fill: '1D4ED8' }
+      : undefined,
+    margins: { top: 100, bottom: 100, left: 140, right: 140 },
+    children: [
+      new Paragraph({
+        alignment: align,
+        children: [
+          new TextRun({
+            text: String(text ?? ''),
+            bold: isHeader,
+            size: isHeader ? 22 : 20,
+            color: isHeader ? 'FFFFFF' : '1E293B',
+            font: 'Calibri'
+          })
+        ]
+      })
+    ]
+  });
+
+/**
+ * Build a Word (.docx) Buffer from attendance columns and rows
+ */
+const generateAttendanceDocxBuffer = async ({ title, subtitle, columns, rows, emptyMessage }) => {
+  const tableRows = [
+    new TableRow({
+      tableHeader: true,
+      children: columns.map((col) =>
+        buildTableCell(col, {
+          isHeader: true,
+          align: col === 'S.No' ? AlignmentType.CENTER : AlignmentType.LEFT
+        })
+      )
+    })
+  ];
+
+  if (rows.length === 0) {
+    tableRows.push(
+      new TableRow({
+        children: [
+          new TableCell({
+            columnSpan: columns.length,
+            margins: { top: 140, bottom: 140, left: 140, right: 140 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: emptyMessage,
+                    italics: true,
+                    size: 20,
+                    color: '64748B',
+                    font: 'Calibri'
+                  })
+                ]
+              })
+            ]
+          })
+        ]
+      })
+    );
+  } else {
+    rows.forEach((row) => {
+      tableRows.push(
+        new TableRow({
+          children: columns.map((col) =>
+            buildTableCell(row[col] ?? '-', {
+              align: col === 'S.No' ? AlignmentType.CENTER : AlignmentType.LEFT
+            })
+          )
+        })
+      );
+    });
+  }
+
+  const doc = new Document({
+    sections: [
+      {
+        children: [
+          new Paragraph({
+            spacing: { after: 80 },
+            children: [
+              new TextRun({
+                text: title,
+                bold: true,
+                size: 32,
+                color: '0F172A',
+                font: 'Calibri'
+              })
+            ]
+          }),
+          new Paragraph({
+            spacing: { after: 240 },
+            children: [
+              new TextRun({
+                text: subtitle,
+                size: 20,
+                color: '475569',
+                font: 'Calibri'
+              })
+            ]
+          }),
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: {
+              top: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+              bottom: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+              left: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+              right: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+              insideHorizontal: { style: BorderStyle.SINGLE, size: 1, color: 'E2E8F0' },
+              insideVertical: { style: BorderStyle.SINGLE, size: 1, color: 'E2E8F0' }
+            },
+            rows: tableRows
+          })
+        ]
+      }
+    ]
+  });
+
+  return Packer.toBuffer(doc);
+};
+
+/**
+ * Download attendance report as a Word (.docx) file
  * GET /api/teacher/download/:id
  * :id can be either a specific sessionId or teacherId
  */
-exports.downloadExcel = async (req, res) => {
+exports.downloadDocx = async (req, res) => {
   try {
     const { id } = req.params;
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
@@ -520,36 +659,40 @@ exports.downloadExcel = async (req, res) => {
     }
 
     // Check if ID is a session
-    let session = await Session.findById(id).populate(
+    const session = await Session.findById(id).populate(
       'students.studentId',
       'name rollNumber email class section'
     );
 
-    let rows = [];
-    let filename = `attendance_report_${Date.now()}.xlsx`;
+    let title = 'MyEra Attendance Report';
+    let subtitle = '';
+    let columns = ['S.No', 'Roll No', 'Name', 'Subject'];
+    const rows = [];
+    let emptyMessage = 'No attendance records found for the requested query.';
+    let filename = `attendance_report_${Date.now()}.docx`;
 
     if (session) {
-      // Single session download — PRESENT students only, simple 3 columns
-      filename = `Attendance_${session.subject.replace(/[^a-zA-Z0-9_-]/g, '_')}_${new Date(session.createdAt).toISOString().split('T')[0]}.xlsx`;
+      // Single session download — PRESENT students only
+      filename = `Attendance_${session.subject.replace(/[^a-zA-Z0-9_-]/g, '_')}_${new Date(session.createdAt).toISOString().split('T')[0]}.docx`;
 
       const presentStudents = session.students
-        .filter(s => s.status === 'present' && s.studentId)
+        .filter((s) => s.status === 'present' && s.studentId)
         .sort((a, b) => new Date(a.markedAt) - new Date(b.markedAt));
 
-      if (presentStudents.length === 0) {
-        rows.push({ 'Roll No': 'No students marked present', 'Name': '-', 'Subject': session.subject });
-      } else {
-        presentStudents.forEach((s, i) => {
-          rows.push({
-            'S.No': i + 1,
-            'Roll No': s.studentId.rollNumber || 'N/A',
-            'Name': s.studentId.name || 'N/A',
-            'Subject': session.subject
-          });
+      title = `Attendance Report — ${session.subject}`;
+      subtitle = `Class: ${session.class}-${session.section}  |  Date: ${new Date(session.createdAt).toLocaleDateString()}  |  Present: ${presentStudents.length}`;
+      emptyMessage = 'No students marked present in this session.';
+
+      presentStudents.forEach((s, i) => {
+        rows.push({
+          'S.No': i + 1,
+          'Roll No': s.studentId.rollNumber || 'N/A',
+          Name: s.studentId.name || 'N/A',
+          Subject: session.subject
         });
-      }
+      });
     } else {
-      // Teacher-level download — all sessions, PRESENT only, simple columns
+      // Teacher-level download — all sessions, PRESENT only
       const teacher = await Teacher.findById(id);
       if (!teacher) {
         return res.status(404).json({
@@ -562,55 +705,52 @@ exports.downloadExcel = async (req, res) => {
         .sort({ createdAt: -1 })
         .populate('students.studentId', 'name rollNumber');
 
-      filename = `Attendance_${teacher.name.replace(/\s+/g, '_')}.xlsx`;
-
       const subjectFilter = req.query.subject ? req.query.subject.trim() : null;
-      if (subjectFilter) {
-        filename = `Attendance_${teacher.name.replace(/\s+/g, '_')}_${subjectFilter.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`;
-      }
+      filename = subjectFilter
+        ? `Attendance_${teacher.name.replace(/\s+/g, '_')}_${subjectFilter.replace(/[^a-zA-Z0-9_-]/g, '_')}.docx`
+        : `Attendance_${teacher.name.replace(/\s+/g, '_')}.docx`;
+
+      columns = ['S.No', 'Roll No', 'Name', 'Subject', 'Date'];
 
       let rowIndex = 1;
       sessions.forEach((s) => {
         if (subjectFilter && s.subject.toLowerCase() !== subjectFilter.toLowerCase()) return;
-        const presentList = s.students.filter(st => st.status === 'present' && st.studentId);
+        const presentList = s.students.filter((st) => st.status === 'present' && st.studentId);
         presentList.forEach((st) => {
           rows.push({
             'S.No': rowIndex++,
             'Roll No': st.studentId.rollNumber || 'N/A',
-            'Name': st.studentId.name || 'N/A',
-            'Subject': s.subject,
-            'Date': new Date(s.createdAt).toLocaleDateString()
+            Name: st.studentId.name || 'N/A',
+            Subject: s.subject,
+            Date: new Date(s.createdAt).toLocaleDateString()
           });
         });
       });
 
-      if (rows.length === 0) {
-        rows.push({ 'Roll No': 'No present records found', 'Name': '-', 'Subject': subjectFilter || 'All' });
-      }
+      title = `Attendance Report — ${teacher.name}`;
+      subtitle = `Subject: ${subjectFilter || 'All Subjects'}  |  Total Present Records: ${rows.length}`;
+      emptyMessage = 'No present records found.';
     }
 
-    if (rows.length === 0) {
-      rows.push({
-        'Message': 'No attendance records found for the requested query.'
-      });
-    }
+    const docxBuffer = await generateAttendanceDocxBuffer({
+      title,
+      subtitle,
+      columns,
+      rows,
+      emptyMessage
+    });
 
-    // Build worksheet and workbook with SheetJS (XLSX)
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance Report');
-
-    // Generate buffer
-    const excelBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' });
-
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    return res.send(excelBuffer);
+    return res.send(docxBuffer);
   } catch (error) {
-    console.error('Error in downloadExcel:', error);
+    console.error('Error in downloadDocx:', error);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Server error while generating Excel file.'
+      message: error.message || 'Server error while generating DOCX file.'
     });
   }
 };

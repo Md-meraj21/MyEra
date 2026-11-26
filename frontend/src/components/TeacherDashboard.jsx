@@ -4,7 +4,6 @@ import {
   Clock,
   Play,
   CheckCircle2,
-  FileSpreadsheet,
   LogOut,
   Download,
   Check,
@@ -63,7 +62,7 @@ const TeacherDashboard = () => {
   const [customClass, setCustomClass] = useState('CS-4A');
   const [customSection, setCustomSection] = useState('A');
   const [selectedDuration, setSelectedDuration] = useState(5);
-  const [selectedRadius, setSelectedRadius] = useState(200);
+  const [selectedRadius, setSelectedRadius] = useState(30);
 
   const teacherId = user?.id || user?._id;
 
@@ -302,22 +301,27 @@ const TeacherDashboard = () => {
     }
   };
 
-  // Download Excel
-  const handleDownload = async (targetId, filename = 'attendance.xlsx', subject = null) => {
+  // Download Word Document (.docx)
+  const handleDownload = async (targetId, filename = 'attendance.docx', subject = null) => {
     try {
       const res = subject
-        ? await teacherAPI.downloadExcelBySubject(targetId, subject)
-        : await teacherAPI.downloadExcel(targetId);
-      const url = window.URL.createObjectURL(new Blob([res.data]));
+        ? await teacherAPI.downloadDocxBySubject(targetId, subject)
+        : await teacherAPI.downloadDocx(targetId);
+      const url = window.URL.createObjectURL(
+        new Blob([res.data], {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        })
+      );
       const link = document.createElement('a');
       link.href = url;
       link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
       link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Download error:', err);
-      showStatus({ type: 'error', text: 'Failed to download spreadsheet.' });
+      showStatus({ type: 'error', text: 'Failed to download attendance document.' });
     }
   };
 
@@ -512,11 +516,11 @@ const TeacherDashboard = () => {
                       End Session Now
                     </button>
                     <button
-                      onClick={() => handleDownload(currentSession.id || currentSession._id)}
+                      onClick={() => handleDownload(currentSession.id || currentSession._id, `Attendance_${currentSession.subject}_${currentSession.class}.docx`)}
                       className="px-4 py-2 rounded-xl text-xs font-bold btn-bright-blue transition flex items-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Export Excel</span>
+                      <span>Export DOCX</span>
                     </button>
                   </div>
                 </div>
@@ -648,9 +652,9 @@ const TeacherDashboard = () => {
                           {presentList.length} Present {isOpen ? '▲' : '▼'}
                         </button>
                         <button
-                          onClick={() => handleDownload(sessId, `Attendance_${sess.subject}_${sess.class}.xlsx`)}
+                          onClick={() => handleDownload(sessId, `Attendance_${sess.subject}_${sess.class}.docx`)}
                           className="p-2 rounded-xl text-blue-600 hover:bg-blue-50 border border-blue-200 transition"
-                          title="Download Excel"
+                          title="Download DOCX"
                         >
                           <Download className="w-4 h-4" />
                         </button>
@@ -769,9 +773,9 @@ const TeacherDashboard = () => {
                     className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/30 text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value={0}>No GPS</option>
-                    <option value={200}>200 Meters</option>
-                    <option value={500}>500 Meters</option>
-                    <option value={2000}>2 km</option>
+                    <option value={30}>30 Meters</option>
+                    <option value={50}>50 Meters</option>
+                    <option value={100}>100 Meters</option>
                   </select>
                 </div>
               </div>

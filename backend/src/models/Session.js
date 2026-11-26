@@ -61,7 +61,7 @@ const sessionSchema = new mongoose.Schema({
   },
   radius: {
     type: Number,
-    default: 200 // Default 200 meters tolerance for reliable multi-device GPS / laptop Wi-Fi
+    default: 30 // Default 30 meters classroom GPS tolerance
   },
   createdAt: {
     type: Date,

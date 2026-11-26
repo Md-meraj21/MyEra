@@ -55,8 +55,8 @@ export const teacherAPI = {
   getSessionDetails: (sessionId) => api.get(`/teacher/session/${sessionId}`),
   getReport: (teacherId) => api.get(`/teacher/report/${teacherId}`),
   getDownloadUrl: (id) => `${BASE_URL}/api/teacher/download/${id}`,
-  downloadExcel: (id) => api.get(`/teacher/download/${id}`, { responseType: 'blob' }),
-  downloadExcelBySubject: (teacherId, subject) => api.get(`/teacher/download/${teacherId}`, { params: { subject }, responseType: 'blob' }),
+  downloadDocx: (id) => api.get(`/teacher/download/${id}`, { responseType: 'blob' }),
+  downloadDocxBySubject: (teacherId, subject) => api.get(`/teacher/download/${teacherId}`, { params: { subject }, responseType: 'blob' }),
   deleteSession: (sessionId) => api.delete(`/teacher/session/${sessionId}`),
 };
 

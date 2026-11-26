@@ -10,7 +10,7 @@ const {
   getSessions,
   getSessionDetails,
   getReport,
-  downloadExcel
+  downloadDocx
 } = require('../controllers/teacherController');
 const { verifyToken, requireRole } = require('../middleware/auth');
 
@@ -23,7 +23,7 @@ router.post('/end-session', verifyToken, requireRole(['teacher']), endSession);
 router.get('/sessions/:id', verifyToken, requireRole(['teacher']), getSessions);
 router.get('/session/:sessionId', verifyToken, getSessionDetails);
 router.get('/report/:id', verifyToken, requireRole(['teacher']), getReport);
-router.get('/download/:id', downloadExcel); // allow direct download or token
+router.get('/download/:id', downloadDocx); // allow direct download or token
 router.delete('/session/:sessionId', verifyToken, requireRole(['teacher']), deleteSession);
 
 module.exports = router;

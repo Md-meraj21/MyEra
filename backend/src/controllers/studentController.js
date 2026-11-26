@@ -103,8 +103,8 @@ exports.markAttendance = async (req, res) => {
       });
     }
 
-    // Perform GPS Location Verification with Session's Configured Radius (default 200m)
-    const allowedRadius = targetSession.radius !== undefined ? targetSession.radius : 200;
+    // Perform GPS Location Verification with Session's Configured Radius (default 30m)
+    const allowedRadius = targetSession.radius !== undefined ? targetSession.radius : 30;
     const studentLocation = { lat: numLat, lng: numLng };
     const { isWithinRange, distance } = checkLocation(targetSession.teacherLocation, studentLocation, allowedRadius);
 
