@@ -22,11 +22,14 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: Handle unauthorized/expired token
+// Response interceptor: Handle unauthorized/expired/corrupted token
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const status = error.response?.status;
+    const msg = error.response?.data?.message?.toLowerCase() || '';
+    const isTokenFailure = status === 401 || (status === 403 && msg.includes('token'));
+    if (isTokenFailure) {
       const isLoginRequest = error.config?.url?.includes('/auth/');
       if (!isLoginRequest) {
         localStorage.removeItem('myera_token');

@@ -33,9 +33,9 @@ const verifyToken = (req, res, next) => {
         message: 'Session token has expired. Please log in again.'
       });
     }
-    return res.status(403).json({
+    return res.status(401).json({
       success: false,
-      message: 'Invalid or corrupted token.'
+      message: 'Invalid or corrupted token. Please log in again.'
     });
   }
 };
