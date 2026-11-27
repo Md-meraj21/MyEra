@@ -18,7 +18,7 @@ import {
 import confetti from 'canvas-confetti';
 import { useAuth } from '../context/AuthContext';
 import { studentAPI, teacherAPI } from '../services/api';
-import { getBestLocation } from '../utils/getBestLocation';
+import { getBestLocation, warmUpLocation } from '../utils/getBestLocation';
 import AttendanceStrip from './AttendanceStrip';
 import Timetable from './Timetable';
 import NotificationPrompt from './NotificationPrompt';
@@ -73,6 +73,11 @@ const StudentDashboard = () => {
 
   useEffect(() => {
     fetchStudentData();
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (status.state === 'granted') warmUpLocation();
+      }).catch(() => {});
+    }
   }, [studentId]);
 
   // Handle Mark Attendance with GPS Check
@@ -86,28 +91,21 @@ const StudentDashboard = () => {
       return;
     }
 
-    if (!navigator.geolocation) {
-      setStatusMessage({
-        type: 'error',
-        text: 'Location service is not supported by your browser. Please use a device with GPS.'
-      });
-      return;
-    }
-
     setSubmitting(true);
     setStatusMessage({
       type: 'info',
-      text: 'Verifying GPS location for classroom check-in...'
+      text: 'Verifying location & passcode...'
     });
 
-    const submitWithCoords = async (lat, lng, accuracy) => {
+    const submitWithCoords = async (lat, lng, accuracy, extra = {}) => {
       try {
         const res = await studentAPI.markAttendance({
           studentId,
           code: code.trim(),
           lat,
           lng,
-          accuracy
+          accuracy,
+          ...extra
         });
 
         if (res.data.success) {
@@ -121,7 +119,9 @@ const StudentDashboard = () => {
             // ignore
           }
 
-          const distText = res.data.data.distanceMeters !== undefined ? ` (${res.data.data.distanceMeters}m away)` : '';
+          const distText = res.data.data.distanceMeters !== undefined && res.data.data.distanceMeters > 0
+            ? ` (${res.data.data.distanceMeters}m away)`
+            : '';
           setStatusMessage({
             type: 'success',
             text: `Attendance marked successfully for ${res.data.data.subject}!${distText}`
@@ -143,17 +143,18 @@ const StudentDashboard = () => {
 
     try {
       const { lat, lng, accuracy } = await getBestLocation({
-        targetAccuracy: 15,
-        settleMs: 3500,
-        timeoutMs: 10000,
-        maxAcceptableAccuracy: 150
+        targetAccuracy: 20,
+        settleMs: 1200,
+        timeoutMs: 5000,
+        maxAcceptableAccuracy: 200
       });
       await submitWithCoords(lat, lng, accuracy);
     } catch (geoErr) {
-      setSubmitting(false);
-      setStatusMessage({
-        type: 'error',
-        text: geoErr.message || 'Unable to access accurate GPS location. Please enable Location in device settings.'
+      // Still submit with gpsUnavailable so "No GPS" (radius 0) sessions succeed immediately,
+      // while GPS-required sessions return the clear GPS guidance from backend.
+      await submitWithCoords(0, 0, 0, {
+        gpsUnavailable: true,
+        gpsError: geoErr.message
       });
     }
   };

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { teacherAPI } from '../services/api';
-import { getBestLocation } from '../utils/getBestLocation';
+import { getBestLocation, warmUpLocation } from '../utils/getBestLocation';
 import Timetable from './Timetable';
 import NotificationPrompt from './NotificationPrompt';
 
@@ -184,6 +184,11 @@ const TeacherDashboard = () => {
     setSelectedDuration(5);
     setSelectedRadius(0);
     setShowLaunchModal(true);
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (status.state === 'granted') warmUpLocation();
+      }).catch(() => {});
+    }
   };
 
   const openCustomLaunchModal = () => {
@@ -194,6 +199,11 @@ const TeacherDashboard = () => {
     setSelectedDuration(5);
     setSelectedRadius(0);
     setShowLaunchModal(true);
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((status) => {
+        if (status.state === 'granted') warmUpLocation();
+      }).catch(() => {});
+    }
   };
 
   // Start Session handler
@@ -246,9 +256,9 @@ const TeacherDashboard = () => {
 
     try {
       const { lat, lng, accuracy } = await getBestLocation({
-        targetAccuracy: 15,
-        settleMs: 3500,
-        timeoutMs: 10000,
+        targetAccuracy: 20,
+        settleMs: 1200,
+        timeoutMs: 5000,
         maxAcceptableAccuracy: null
       });
 
@@ -784,7 +794,11 @@ const TeacherDashboard = () => {
                   <label className="block text-xs font-bold text-slate-700 mb-1">GPS Radius</label>
                   <select
                     value={selectedRadius}
-                    onChange={(e) => setSelectedRadius(Number(e.target.value))}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setSelectedRadius(next);
+                      if (next > 0) warmUpLocation();
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/30 text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value={0}>No GPS</option>

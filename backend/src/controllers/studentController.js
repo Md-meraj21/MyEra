@@ -10,7 +10,7 @@ const { checkLocation, isValidCoordinatePair } = require('../utils/locationCheck
  */
 exports.markAttendance = async (req, res) => {
   try {
-    const { code, lat, lng, accuracy } = req.body;
+    const { code, lat, lng, accuracy, gpsUnavailable, gpsError } = req.body;
     const studentId = req.body.studentId || req.user?.id;
 
     if (!studentId || !mongoose.Types.ObjectId.isValid(studentId)) {
@@ -30,7 +30,7 @@ exports.markAttendance = async (req, res) => {
     const numLat = parseFloat(lat);
     const numLng = parseFloat(lng);
     const studentAccuracy = Math.max(0, parseFloat(accuracy) || 0);
-    if (isNaN(numLat) || isNaN(numLng)) {
+    if (!gpsUnavailable && (isNaN(numLat) || isNaN(numLng))) {
       return res.status(400).json({
         success: false,
         message: 'Valid GPS location (lat, lng) is required for location verification.'
@@ -106,14 +106,18 @@ exports.markAttendance = async (req, res) => {
 
     // Perform GPS Location Verification with Session's Configured Radius (default 30m)
     const allowedRadius = targetSession.radius !== undefined ? targetSession.radius : 30;
-    if (allowedRadius > 0 && !isValidCoordinatePair(numLat, numLng)) {
+    if (allowedRadius > 0 && (gpsUnavailable || !isValidCoordinatePair(numLat, numLng))) {
       return res.status(400).json({
         success: false,
-        message: 'Valid non-zero GPS coordinates are required for location verification.'
+        message: gpsError || `This session requires GPS within ${allowedRadius}m. Please enable High-Accuracy Location or step near a window.`
       });
     }
 
-    const studentLocation = { lat: numLat, lng: numLng, accuracy: studentAccuracy };
+    const studentLocation = {
+      lat: allowedRadius > 0 ? numLat : 0,
+      lng: allowedRadius > 0 ? numLng : 0,
+      accuracy: allowedRadius > 0 ? studentAccuracy : 0
+    };
     const { isWithinRange, distance, effectiveRadiusMeters, accuracyBuffer } = checkLocation(
       targetSession.teacherLocation,
       studentLocation,
