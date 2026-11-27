@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const Student = require('../models/Student');
 const Teacher = require('../models/Teacher');
 const Session = require('../models/Session');
-const { checkLocation } = require('../utils/locationCheck');
+const { checkLocation, isValidCoordinatePair } = require('../utils/locationCheck');
 
 /**
  * Mark Attendance using 4-digit code + GPS Verification (Configurable radius)
@@ -10,7 +10,7 @@ const { checkLocation } = require('../utils/locationCheck');
  */
 exports.markAttendance = async (req, res) => {
   try {
-    const { code, lat, lng } = req.body;
+    const { code, lat, lng, accuracy } = req.body;
     const studentId = req.body.studentId || req.user?.id;
 
     if (!studentId || !mongoose.Types.ObjectId.isValid(studentId)) {
@@ -29,6 +29,7 @@ exports.markAttendance = async (req, res) => {
 
     const numLat = parseFloat(lat);
     const numLng = parseFloat(lng);
+    const studentAccuracy = Math.max(0, parseFloat(accuracy) || 0);
     if (isNaN(numLat) || isNaN(numLng)) {
       return res.status(400).json({
         success: false,
@@ -105,15 +106,28 @@ exports.markAttendance = async (req, res) => {
 
     // Perform GPS Location Verification with Session's Configured Radius (default 30m)
     const allowedRadius = targetSession.radius !== undefined ? targetSession.radius : 30;
-    const studentLocation = { lat: numLat, lng: numLng };
-    const { isWithinRange, distance } = checkLocation(targetSession.teacherLocation, studentLocation, allowedRadius);
+    if (allowedRadius > 0 && !isValidCoordinatePair(numLat, numLng)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid non-zero GPS coordinates are required for location verification.'
+      });
+    }
+
+    const studentLocation = { lat: numLat, lng: numLng, accuracy: studentAccuracy };
+    const { isWithinRange, distance, effectiveRadiusMeters, accuracyBuffer } = checkLocation(
+      targetSession.teacherLocation,
+      studentLocation,
+      allowedRadius
+    );
 
     if (!isWithinRange) {
+      const toleranceNote = accuracyBuffer > 0 ? ` (${allowedRadius}m + ${accuracyBuffer}m GPS tolerance)` : '';
       return res.status(403).json({
         success: false,
-        message: `GPS Verification Failed: You are ${distance}m away. Must be within ${allowedRadius}m of the classroom.`,
+        message: `GPS Verification Failed: You are ${distance}m away. Must be within ${effectiveRadiusMeters}m${toleranceNote} of the classroom.`,
         distance,
-        allowedRadius
+        allowedRadius,
+        effectiveRadiusMeters
       });
     }
 

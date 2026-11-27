@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { teacherAPI } from '../services/api';
+import { getBestLocation } from '../utils/getBestLocation';
 import Timetable from './Timetable';
 import NotificationPrompt from './NotificationPrompt';
 
@@ -234,48 +235,62 @@ const TeacherDashboard = () => {
       return;
     }
 
-    // GPS mode — require location
+    // GPS mode — acquire best settled location
     if (!navigator.geolocation) {
       showStatus({ type: 'error', text: 'Geolocation is not supported by your browser.' });
       setActionLoading(false);
       return;
     }
 
-    showStatus({ type: 'info', text: 'Acquiring GPS location...' });
+    showStatus({ type: 'info', text: 'Acquiring accurate GPS location...' });
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const res = await teacherAPI.startSession({
-            teacherId,
-            subject: customSubject.trim(),
-            class: customClass.trim(),
-            section: customSection.trim(),
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            durationMinutes: selectedDuration,
-            radius: selectedRadius
+    try {
+      const { lat, lng, accuracy } = await getBestLocation({
+        targetAccuracy: 15,
+        settleMs: 3500,
+        timeoutMs: 10000,
+        maxAcceptableAccuracy: null
+      });
+
+      const res = await teacherAPI.startSession({
+        teacherId,
+        subject: customSubject.trim(),
+        class: customClass.trim(),
+        section: customSection.trim(),
+        lat,
+        lng,
+        accuracy,
+        durationMinutes: selectedDuration,
+        radius: selectedRadius
+      });
+
+      if (res.data.success) {
+        setCurrentSession(res.data.session);
+        setTimeLeft(res.data.session.durationSeconds || selectedDuration * 60);
+        setShowLaunchModal(false);
+        setActiveTab('overview');
+
+        if (accuracy > 50) {
+          showStatus({
+            type: 'info',
+            text: `Session Active! Code: ${res.data.session.code} — Low GPS accuracy (±${accuracy}m, likely laptop/Wi-Fi). If students face distance errors, launch from phone or use No GPS.`
           });
-          if (res.data.success) {
-            setCurrentSession(res.data.session);
-            setTimeLeft(res.data.session.durationSeconds || selectedDuration * 60);
-            setShowLaunchModal(false);
-            setActiveTab('overview');
-            showStatus({ type: 'success', text: `Session Active! Code: ${res.data.session.code}` });
-            fetchTeacherData();
-          }
-        } catch (err) {
-          showStatus({ type: 'error', text: err.response?.data?.message || 'Failed to start session.' });
-        } finally {
-          setActionLoading(false);
+        } else {
+          showStatus({
+            type: 'success',
+            text: `Session Active! Code: ${res.data.session.code} (GPS ±${accuracy}m)`
+          });
         }
-      },
-      (geoError) => {
-        showStatus({ type: 'error', text: 'Could not get your location. Please allow GPS access or use No GPS mode.' });
-        setActionLoading(false);
-      },
-      { timeout: 10000, enableHighAccuracy: true }
-    );
+        fetchTeacherData();
+      }
+    } catch (err) {
+      showStatus({
+        type: 'error',
+        text: err.response?.data?.message || err.message || 'Could not get your location. Please allow GPS access or use No GPS mode.'
+      });
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // End Session

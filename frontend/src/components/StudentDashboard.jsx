@@ -18,6 +18,7 @@ import {
 import confetti from 'canvas-confetti';
 import { useAuth } from '../context/AuthContext';
 import { studentAPI, teacherAPI } from '../services/api';
+import { getBestLocation } from '../utils/getBestLocation';
 import AttendanceStrip from './AttendanceStrip';
 import Timetable from './Timetable';
 import NotificationPrompt from './NotificationPrompt';
@@ -99,13 +100,14 @@ const StudentDashboard = () => {
       text: 'Verifying GPS location for classroom check-in...'
     });
 
-    const submitWithCoords = async (lat, lng) => {
+    const submitWithCoords = async (lat, lng, accuracy) => {
       try {
         const res = await studentAPI.markAttendance({
           studentId,
           code: code.trim(),
           lat,
-          lng
+          lng,
+          accuracy
         });
 
         if (res.data.success) {
@@ -139,34 +141,21 @@ const StudentDashboard = () => {
       }
     };
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        submitWithCoords(position.coords.latitude, position.coords.longitude);
-      },
-      (geoError) => {
-        console.warn('High-accuracy GPS failed, trying standard fallback:', geoError);
-        navigator.geolocation.getCurrentPosition(
-          (fallbackPos) => {
-            submitWithCoords(fallbackPos.coords.latitude, fallbackPos.coords.longitude);
-          },
-          (finalError) => {
-            setSubmitting(false);
-            let errorHint = 'Unable to access your GPS location. Please turn on Location in phone settings and grant browser permission.';
-            if (finalError.code === 1) {
-              errorHint = 'Location permission denied. Click the lock icon in your address bar and allow Location.';
-            } else if (finalError.code === 2) {
-              errorHint = 'Device GPS is turned off. Please enable Location / GPS in your device settings.';
-            }
-            setStatusMessage({
-              type: 'error',
-              text: errorHint
-            });
-          },
-          { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    try {
+      const { lat, lng, accuracy } = await getBestLocation({
+        targetAccuracy: 15,
+        settleMs: 3500,
+        timeoutMs: 10000,
+        maxAcceptableAccuracy: 150
+      });
+      await submitWithCoords(lat, lng, accuracy);
+    } catch (geoErr) {
+      setSubmitting(false);
+      setStatusMessage({
+        type: 'error',
+        text: geoErr.message || 'Unable to access accurate GPS location. Please enable Location in device settings.'
+      });
+    }
   };
 
   // Filtered History

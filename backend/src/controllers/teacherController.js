@@ -16,6 +16,7 @@ const Teacher = require('../models/Teacher');
 const Student = require('../models/Student');
 const Session = require('../models/Session');
 const generateCode = require('../utils/generateCode');
+const { isValidCoordinatePair } = require('../utils/locationCheck');
 
 /**
  * Add or update teacher's timetable
@@ -113,7 +114,7 @@ exports.getTimetable = async (req, res) => {
  */
 exports.startSession = async (req, res) => {
   try {
-    const { subject, class: targetClass, section, lat, lng, durationMinutes, radius } = req.body;
+    const { subject, class: targetClass, section, lat, lng, accuracy, durationMinutes, radius } = req.body;
     const teacherId = req.body.teacherId || req.user?.id;
 
     if (!teacherId || !mongoose.Types.ObjectId.isValid(teacherId) || !subject || !targetClass || !section) {
@@ -125,16 +126,20 @@ exports.startSession = async (req, res) => {
 
     const validRadius = radius !== undefined ? Math.max(0, parseInt(radius, 10)) : 30;
 
-    const numLat = parseFloat(lat) || 0;
-    const numLng = parseFloat(lng) || 0;
+    const parsedLat = parseFloat(lat);
+    const parsedLng = parseFloat(lng);
+    const numAccuracy = Math.max(0, parseFloat(accuracy) || 0);
 
-    // If GPS is ON (radius > 0), coordinates must be real
-    if (validRadius > 0 && (isNaN(parseFloat(lat)) || isNaN(parseFloat(lng)))) {
+    // If GPS is ON (radius > 0), coordinates must be valid non-zero geographic coordinates
+    if (validRadius > 0 && !isValidCoordinatePair(parsedLat, parsedLng)) {
       return res.status(400).json({
         success: false,
-        message: 'GPS is enabled but valid coordinates were not provided. Try again or set radius to Off.'
+        message: 'GPS is enabled but valid coordinates were not provided. Try again or set radius to No GPS.'
       });
     }
+
+    const numLat = validRadius > 0 ? parsedLat : 0;
+    const numLng = validRadius > 0 ? parsedLng : 0;
 
     // Auto-expire any existing active sessions by this teacher
     await Session.updateMany(
@@ -158,7 +163,8 @@ exports.startSession = async (req, res) => {
       code,
       teacherLocation: {
         lat: numLat,
-        lng: numLng
+        lng: numLng,
+        accuracy: validRadius > 0 ? numAccuracy : 0
       },
       durationMinutes: validDuration,
       radius: validRadius,

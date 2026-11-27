@@ -53,6 +53,10 @@ const sessionSchema = new mongoose.Schema({
     lng: {
       type: Number,
       required: [true, 'Teacher longitude is required']
+    },
+    accuracy: {
+      type: Number,
+      default: 0
     }
   },
   durationMinutes: {
