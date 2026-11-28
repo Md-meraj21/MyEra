@@ -126,9 +126,12 @@ exports.markAttendance = async (req, res) => {
 
     if (!isWithinRange) {
       const toleranceNote = accuracyBuffer > 0 ? ` (${allowedRadius}m + ${accuracyBuffer}m GPS tolerance)` : '';
+      const accuracyHint = studentAccuracy > 200
+        ? ` Note: Low device GPS accuracy (±${studentAccuracy}m) detected — enable Precise Location or step near a window.`
+        : '';
       return res.status(403).json({
         success: false,
-        message: `GPS Verification Failed: You are ${distance}m away. Must be within ${effectiveRadiusMeters}m${toleranceNote} of the classroom.`,
+        message: `GPS Verification Failed: You are ${distance}m away. Must be within ${effectiveRadiusMeters}m${toleranceNote} of the classroom.${accuracyHint}`,
         distance,
         allowedRadius,
         effectiveRadiusMeters

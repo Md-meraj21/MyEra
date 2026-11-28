@@ -5,6 +5,22 @@ let warmWatchId = null;
 const isFixFresh = (fix, maxAgeMs = 20000) =>
   Boolean(fix && Date.now() - fix.timestamp <= maxAgeMs);
 
+const isValidCoords = (lat, lng) =>
+  typeof lat === 'number' &&
+  typeof lng === 'number' &&
+  !isNaN(lat) &&
+  !isNaN(lng) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lng) <= 180 &&
+  !(lat === 0 && lng === 0);
+
+const isBetterAccuracy = (candidateAcc, currentBest) => {
+  if (!currentBest) return true;
+  if (candidateAcc <= 0) return false;
+  if (currentBest.accuracy <= 0) return true;
+  return candidateAcc < currentBest.accuracy;
+};
+
 /**
  * Quietly pre-warms the device GPS/Fused Location in the background while the user
  * types the passcode or configures a session, so submission feels instantaneous.
@@ -16,17 +32,17 @@ export const warmUpLocation = () => {
   try {
     warmWatchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (!isValidCoords(lat, lng)) return;
         const accuracy = Math.round(pos.coords.accuracy || 0);
         const nextFix = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
+          lat,
+          lng,
           accuracy,
           timestamp: Date.now()
         };
-        if (
-          !isFixFresh(cachedFix, 15000) ||
-          accuracy <= (cachedFix?.accuracy ?? Infinity)
-        ) {
+        if (!isFixFresh(cachedFix, 15000) || isBetterAccuracy(accuracy, cachedFix)) {
           cachedFix = nextFix;
         }
         // Stop background watch once we have a crisp fix
@@ -68,9 +84,9 @@ export const warmUpLocation = () => {
  */
 export const getBestLocation = ({
   targetAccuracy = 20,
-  settleMs = 1200,
-  timeoutMs = 5000,
-  maxAcceptableAccuracy = 200
+  settleMs = 1500,
+  timeoutMs = 7000,
+  maxAcceptableAccuracy = 500
 } = {}) => {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -121,14 +137,13 @@ export const getBestLocation = ({
     };
 
     const recordReading = (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      if (!isValidCoords(lat, lng)) return null;
       const accuracy = Math.round(pos.coords.accuracy || 0);
-      const reading = {
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy
-      };
+      const reading = { lat, lng, accuracy };
       cachedFix = { ...reading, timestamp: Date.now() };
-      if (!bestReading || (accuracy > 0 && accuracy < bestReading.accuracy)) {
+      if (isBetterAccuracy(accuracy, bestReading)) {
         bestReading = reading;
       }
       return reading;
@@ -182,8 +197,12 @@ export const getBestLocation = ({
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           if (settled) return;
-          recordReading(pos);
-          finishWithReading(bestReading);
+          const reading = recordReading(pos);
+          if (bestReading || reading) {
+            finishWithReading(bestReading || reading);
+          } else {
+            failWithGeoError({ code: 2 });
+          }
         },
         (err) => {
           if (settled) return;
@@ -193,7 +212,7 @@ export const getBestLocation = ({
             failWithGeoError(err);
           }
         },
-        { enableHighAccuracy: false, timeout: 3000, maximumAge: 30000 }
+        { enableHighAccuracy: false, timeout: 4000, maximumAge: 30000 }
       );
     };
 
@@ -202,6 +221,7 @@ export const getBestLocation = ({
       (pos) => {
         if (settled) return;
         const reading = recordReading(pos);
+        if (!reading) return;
 
         if (reading.accuracy > 0 && reading.accuracy <= targetAccuracy) {
           finishWithReading(bestReading);

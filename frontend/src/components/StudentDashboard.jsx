@@ -144,15 +144,15 @@ const StudentDashboard = () => {
     try {
       const { lat, lng, accuracy } = await getBestLocation({
         targetAccuracy: 20,
-        settleMs: 1200,
-        timeoutMs: 5000,
-        maxAcceptableAccuracy: 200
+        settleMs: 1500,
+        timeoutMs: 7000,
+        maxAcceptableAccuracy: 500
       });
       await submitWithCoords(lat, lng, accuracy);
     } catch (geoErr) {
-      // Still submit with gpsUnavailable so "No GPS" (radius 0) sessions succeed immediately,
-      // while GPS-required sessions return the clear GPS guidance from backend.
-      await submitWithCoords(0, 0, 0, {
+      // Send null coordinates (never 0,0) with gpsUnavailable so "No GPS" (radius 0) succeeds
+      // while preventing false 8,588km distance calculations on any backend version.
+      await submitWithCoords(null, null, 0, {
         gpsUnavailable: true,
         gpsError: geoErr.message
       });
@@ -288,7 +288,10 @@ const StudentDashboard = () => {
               </div>
 
               <button
-                onClick={() => setActiveTab('mark')}
+                onClick={() => {
+                  warmUpLocation();
+                  setActiveTab('mark');
+                }}
                 className="w-full sm:w-auto px-5 py-3 bg-white text-blue-700 hover:bg-blue-50 rounded-2xl font-bold text-xs sm:text-sm transition shadow-md flex items-center justify-center gap-2 active:scale-95 whitespace-nowrap"
               >
                 <KeyRound className="w-4 h-4" />
@@ -346,7 +349,11 @@ const StudentDashboard = () => {
                     pattern="[0-9]*"
                     maxLength={4}
                     value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))}
+                    onFocus={() => warmUpLocation()}
+                    onChange={(e) => {
+                      if (e.target.value.length === 1) warmUpLocation();
+                      setCode(e.target.value.replace(/[^0-9]/g, ''));
+                    }}
                     placeholder="• • • •"
                     className="w-full text-center text-3xl sm:text-4xl font-black tracking-[0.5em] py-3.5 rounded-2xl border-2 border-blue-200 focus:border-blue-600 focus:ring-4 focus:ring-blue-100 outline-none transition font-mono bg-blue-50/30"
                     autoFocus

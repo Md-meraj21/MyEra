@@ -257,8 +257,8 @@ const TeacherDashboard = () => {
     try {
       const { lat, lng, accuracy } = await getBestLocation({
         targetAccuracy: 20,
-        settleMs: 1200,
-        timeoutMs: 5000,
+        settleMs: 1500,
+        timeoutMs: 7000,
         maxAcceptableAccuracy: null
       });
 
